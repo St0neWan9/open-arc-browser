@@ -3,6 +3,19 @@
     <channel>
         <title>Open Arc</title>
         <item>
+            <title>0.2.26</title>
+            <pubDate>Tue, 01 Dec 2026 22:21:05 +0700</pubDate>
+            <sparkle:version>44</sparkle:version>
+            <sparkle:shortVersionString>0.2.26</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/St0neWan9/open-arc-browser/releases/download/v0.2.26/OpenArc-0.2.26.zip" length="207117695" type="application/octet-stream" sparkle:edSignature="ml3Sze5gSE8ZkOmQBMwr6UtUIyoT4hF4qnMHi+/xzQOxjAO3RbKiy/hv6MD3u0gdLakOmg4n72fUQ89ZHKv0Dw=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/St0neWan9/open-arc-browser/releases/download/v0.2.26/OpenArc44-43.delta" sparkle:deltaFrom="43" length="666682" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="976432" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="tpOrcluvvKJXMFngq1Rk+86d8toCKd7Y/VTx5TmK8PCnS+d8ZeNva55mqMTyeDR2Zbz31vMi2md1r8l+pENfAA=="/>
+            </sparkle:deltas>
+        </item>
+
+        <item>
             <title>0.2.25</title>
             <pubDate>Tue, 24 Nov 2026 15:29:12 +0700</pubDate>
             <sparkle:version>43</sparkle:version>
