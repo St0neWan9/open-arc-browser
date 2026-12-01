@@ -53,5 +53,30 @@ final class SidebarPinnedCloseB162Tests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(recorded.last), 640, accuracy: 0.5)
     }
 
+    /// B254: rows closed while the list was away leave the content too short for the saved
+    /// offset. The restore runs once the document has its laid-out height, clamped, instead of
+    /// waiting for a height that never comes (the list stayed at the top).
+    func testRestoreRunsWhenTheContentShrankWhileAway() throws {
+        let scrollView = NSScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+        let document = FlippedView(frame: CGRect(x: 0, y: 0, width: 200, height: 900))
+        scrollView.documentView = document
+        let hook = SidebarNSScrollHook()
+        hook.pendingRestoreOffset = 640
+        hook.expectedContentHeight = 900
+        hook.scrollView = scrollView
+        XCTAssertNil(hook.pendingRestoreOffset)
+        XCTAssertEqual(try XCTUnwrap(hook.metrics).offset, 600, accuracy: 0.5, "clamped to the bottom, not the top")
+    }
+
+    /// B254: the selected row stays in view; when the saved offset hides it, it is centered.
+    func testRestoredOffsetKeepsTheSelectedRowInView() {
+        let metrics = SidebarScrollMetrics(offset: 0, contentHeight: 2000, viewportHeight: 300)
+        XCTAssertEqual(SidebarNSScrollHook.restoredOffset(saved: 640, metrics: metrics, selectedRow: 700...741), 640)
+        XCTAssertEqual(SidebarNSScrollHook.restoredOffset(saved: 640, metrics: metrics, selectedRow: nil), 640)
+        XCTAssertEqual(SidebarNSScrollHook.restoredOffset(saved: 0, metrics: metrics, selectedRow: 1200...1241), 1070.5)
+        XCTAssertEqual(SidebarNSScrollHook.restoredOffset(saved: 640, metrics: metrics, selectedRow: 100...141), 0)
+        XCTAssertEqual(SidebarNSScrollHook.restoredOffset(saved: 5000, metrics: metrics, selectedRow: nil), 1700)
+    }
+
     private final class FlippedView: NSView { override var isFlipped: Bool { true } }
 }

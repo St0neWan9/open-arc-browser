@@ -364,6 +364,7 @@ struct SidebarListView: View {
                 // Gives the view model a handle on the backing scroll view for drag auto-scroll
                 // (B20), and reports every scroll step (the clip view's bounds).
                 .background(SidebarListScrollProbe(viewModel: viewModel, spaceID: spaceID, scroll: scroll,
+                                                   contentHeight: content.geometry.contentHeight,
                                                    onScroll: { metrics in scrolled(metrics) }))
         }
         // The system scroller is replaced by the thin hover-revealed knob drawn in
@@ -1015,6 +1016,8 @@ private struct SidebarListScrollProbe: NSViewRepresentable {
     /// The Space of the list: each kept Space page has its own scroll view (B101).
     let spaceID: UUID?
     let scroll: SidebarListScrollState
+    /// Height the list's content will have (its geometry), so a restore need not wait for more.
+    let contentHeight: CGFloat
     /// Called with the scroll metrics whenever the clip view scrolls or resizes.
     var onScroll: @MainActor (SidebarScrollMetrics) -> Void = { _ in }
 
@@ -1024,8 +1027,17 @@ private struct SidebarListScrollProbe: NSViewRepresentable {
         let view = ProbeView()
         let hook = context.coordinator
         hook.onScroll = onScroll
-        if let spaceID, let offset = viewModel.listScrollOffsets[spaceID], offset > 0 {
-            hook.pendingRestoreOffset = offset
+        hook.expectedContentHeight = contentHeight
+        if let spaceID {
+            // Always settled once: the selected row may have changed while the list was away. B254.
+            hook.pendingRestoreOffset = viewModel.listScrollOffsets[spaceID] ?? 0
+        }
+        hook.selectedRowSpan = { [weak viewModel] in
+            guard let viewModel, spaceID == viewModel.selectedSpaceID, let row = viewModel.selectedListRowID,
+                  let index = viewModel.listGeometry.rowIndex[row],
+                  index < viewModel.listGeometry.entries.count else { return nil }
+            let entry = viewModel.listGeometry.entries[index]
+            return entry.top...entry.bottom
         }
         hook.onOffset = { [weak viewModel] offset in
             guard let spaceID else { return }
@@ -1042,6 +1054,7 @@ private struct SidebarListScrollProbe: NSViewRepresentable {
     func updateNSView(_ nsView: ProbeView, context: Context) {
         let hook = context.coordinator
         hook.onScroll = onScroll
+        hook.expectedContentHeight = contentHeight
         if hook.scrollView == nil { hook.scrollView = nsView.enclosingScrollView }
         register(hook)
     }
@@ -1081,6 +1094,12 @@ final class SidebarNSScrollHook: SidebarListScrolling {
     /// An offset to return to once the content is tall enough (a rebuilt list, B162). Until then
     /// the list's own offsets are not recorded, so its first report at the top does not overwrite it.
     var pendingRestoreOffset: CGFloat?
+    /// The content height the list is laid out to. Once the document reaches it the restore runs,
+    /// even when the content is now too short for the saved offset (rows closed while the list
+    /// was away, B254); before, it waited for a height that never came and stayed at the top.
+    var expectedContentHeight: CGFloat?
+    /// Content-space span of the selected row, when this list shows it. A restore keeps it in view.
+    var selectedRowSpan: @MainActor () -> ClosedRange<CGFloat>? = { nil }
     private var restoreAttempts = 0
     private var observation: NSObjectProtocol?
 
@@ -1100,9 +1119,10 @@ final class SidebarNSScrollHook: SidebarListScrolling {
         if let target = pendingRestoreOffset {
             let reachable = metrics.contentHeight - metrics.viewportHeight
             restoreAttempts += 1
-            if metrics.viewportHeight > 0, reachable >= target - 0.5 || restoreAttempts > 20 {
+            let laidOut = expectedContentHeight.map { metrics.contentHeight >= $0 - 0.5 } ?? false
+            if metrics.viewportHeight > 0, reachable >= target - 0.5 || laidOut || restoreAttempts > 20 {
                 pendingRestoreOffset = nil
-                let offset = max(0, min(target, reachable))
+                let offset = Self.restoredOffset(saved: target, metrics: metrics, selectedRow: selectedRowSpan())
                 if abs(metrics.offset - offset) > 0.5 {
                     // The scroll reports again with the restored offset.
                     scroll(toOffset: offset)
@@ -1112,6 +1132,18 @@ final class SidebarNSScrollHook: SidebarListScrolling {
         }
         if pendingRestoreOffset == nil { onOffset(metrics.offset) }
         onScroll(metrics)
+    }
+
+    /// The offset a rebuilt list opens at: the saved one, clamped to the content; when that leaves
+    /// the selected row (partly) out of view, the row is centered instead. B254 (user 2026-12-01:
+    /// a tab closed while the sidebar was hidden selects its neighbor; showing the sidebar again
+    /// must show that row, not the top of the list). inferred.
+    static func restoredOffset(saved: CGFloat, metrics: SidebarScrollMetrics, selectedRow: ClosedRange<CGFloat>?) -> CGFloat {
+        let offset = max(0, min(saved, metrics.maxOffset))
+        guard let row = selectedRow, metrics.viewportHeight > 0 else { return offset }
+        if row.lowerBound >= offset - 0.5, row.upperBound <= offset + metrics.viewportHeight + 0.5 { return offset }
+        let centered = (row.lowerBound + row.upperBound) / 2 - metrics.viewportHeight / 2
+        return max(0, min(centered, metrics.maxOffset))
     }
 
     var metrics: SidebarScrollMetrics? {
